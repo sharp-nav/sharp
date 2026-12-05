@@ -1,0 +1,17 @@
+# @package habitat
+# Gibson object goal: Semantic Exploration's 1000 validation episodes (Chaplot et
+# al. 2020, objectnav_gibson_v1.1: the 5 validation scenes of Gibson's tiny split,
+# 200 episodes each) in Habitat's ObjectNav-v1 format. Goals and view points come
+# from their maps, kept only where the object is in view, so the task, sensors and
+# success rule are those of HM3D (habitat/rl.yaml): STOP within 0.1 m of a view
+# point. goal_mode=point takes the nearest view point, as on HM3D. Built by
+# scripts/build_gibson_objnav.py (cluster/README_splits.md, "Gibson object goal").
+defaults:
+  - rl
+  - _self_
+
+DATASET:
+  TYPE: ObjectNav-v1
+  DATA_PATH: "${oc.env:SHARP_DATA}/data/objectnav_gibson_semexp/{split}/{split}.json.gz"
+  # Holds gibson/<Scene>.glb and .navmesh of the 5 scenes, from gibson_habitat_trainval.zip.
+  SCENES_DIR: "${oc.env:SHARP_DATA}/data/gibson_objnav_scenes/"

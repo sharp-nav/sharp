@@ -1,0 +1,60 @@
+# @package _global_
+# Evaluation profile without a learned policy: the map stays at a fixed level.
+# Used by sharp/winnability_sweep.py (episode selection) and
+# sharp/list_scene_episodes.py.
+defaults:
+  - /rl: default
+  - /reward: budget_band      # only memory_budget_bytes (40 MB) is used here
+  - /obs: nearest_levels
+  - override /habitat: rl
+  - _self_
+
+run:
+  name: rl_baseline
+
+use_mapadapt: true
+visualize: 0
+eval_only: true
+no_curriculum: true
+
+# Save the final 3D voxel map per (budget, episode, mode) as a PLY coloured by
+# resolution level → <run>/maps/b<MB>_ep<N>_<mode>.ply. Compare all-fine vs
+# all-coarse vs learned in MeshLab/Open3D.
+save_ply: true
+# PLY mesh detail: false → only L0/L1/L2 cubes (red/green/blue); true → also render
+# pruned voxels as yellow L0 cubes (where the map was cleaned up).
+visualize_pruned: false
+# PLY colours: by_level (L0 red, L1 green, L2 blue) | by_class (dominant semantic
+# class, ambiguous voxels white) | colored (mean observed RGB).
+ply_color_by: by_level
+# true → one point per voxel centre instead of cubes; the mesh is too large to
+# write or open at a 1-2 cm base resolution.
+ply_points: false
+# true → per-step map + robot pose (keyframe, then deltas) under
+# <run>/map_frames/<b..._ep..._mode>/, replayed by scripts/map_frames.py.
+map_frames: false
+
+# point → navigate to the goal resolved from the episode (same target the
+# learned policy gets); semantic → the agent's own object-nav.
+goal_mode: point
+
+# Episode selection (winnability sweep): a contiguous range from episode_start,
+# or an explicit comma-separated episode_indices list (overrides the range).
+n_episodes: 1
+episode_start: 0
+episode_indices: null
+
+# Act on (essentially) every occupied super-block each step.
+num_blocks: 2048
+
+# 80 cm super-blocks. New voxels start at L1 (10 cm) unless default_map_level
+# is overridden: a 20 cm voxel can close a narrow doorway for the planner.
+block_group_shift: 2
+default_map_level: 1
+
+# Overrides the 40 MB of the budget_band preset.
+memory_budget_bytes: 20.0e6
+
+# true: FMM distance to the goal before and after the resolution actions of
+# every step (two extra solves).
+measure_dpath: false

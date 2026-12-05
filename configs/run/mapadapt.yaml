@@ -1,0 +1,6 @@
+# @package _global_
+run:
+  name: mapadapt
+use_mapadapt: true
+visualize: 3
+end_ep: 500

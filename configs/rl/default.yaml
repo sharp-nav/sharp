@@ -1,0 +1,411 @@
+# @package _global_
+# Shared RL hyperparameters. Composed by configs/run/rl_train.yaml and
+# configs/run/rl_eval.yaml.
+
+# Rollout / training schedule
+num_train_episodes: 200
+sb3_n_steps: 500
+sb3_batch_size: 64
+
+# Periodic checkpointing: save the policy every N episodes so an infra kill
+# (GPU/node fault) is recoverable. Checkpoints go to <run dir>/checkpoints/
+# as ckpt_<timesteps>_steps.zip. Resume by setting policy_save_path to one of
+# them. Set to 0 to disable (final model is still saved at the end).
+ckpt_freq_episodes: 10
+
+# Optimizer / discounting. target_kl=0.02 (set in rl_train.py) early-stops an
+# update that moves the policy too far.
+rl_lr: 2.0e-4
+# true: the learning rate falls linearly from rl_lr to 0 over the step target
+# (a resumed run keeps the schedule, the progress is measured on the target)
+rl_lr_decay: false
+# Horizon 1/(1-gamma) ~= 100 steps, so the value function can carry the cost
+# of going over budget back to the steps that caused it.
+gamma: 0.99
+
+# Action space
+# "num_blocks" is the count of super-blocks the policy acts on per step.
+# A super-block groups a 2^block_group_shift cube of L2 voxels:
+#   block_group_shift = 0  -> 1     L2 voxel   (20 cm cube)
+#   block_group_shift = 1  -> 2x2x2 L2 voxels  (40 cm cube)
+#   block_group_shift = 2  -> 4x4x4 L2 voxels  (80 cm cube)
+# Each SPLIT/KEEP/MERGE action is broadcast to every occupied L2 child.
+num_blocks: 64
+block_group_shift: 1
+
+# Action space:
+#   per_block  -> MultiDiscrete([3]*num_blocks): one action per super-block.
+#   threshold  -> continuous action (MlpPolicy on a flat summary observation)
+#                 that sets cut points applied to all occupied blocks. With
+#                 two_axes=true this is the action of the paper (see below).
+action_mode: per_block
+
+# On-path merge floor (threshold mode only). Never MERGE a super-block whose
+# task value (shortcut ∈ [0,1], high = on the FMM path to the goal) is >= this,
+# regardless of the learned merge band c1 — protect the route to the goal
+# structurally instead of trusting the band. A protected block that fell in the
+# MERGE band holds its resolution (KEEP); it can still SPLIT. 0 (or <0) disables.
+onpath_merge_tau: 0.0
+
+# Preventive route-corridor protection (threshold mode). Before applying actions,
+# never MERGE a super-block whose footprint lies on the planned route to the goal.
+# Unlike onpath_merge_tau (which keys off `shortcut`, ≈0 on a straight doorway and
+# so blind to the chokepoint), this traces the actual robot→goal route and protects
+# every block it passes through — catching the doorway whose coarsening closes the
+# route irreversibly. Logged per-block as `on_path` in history_blocks.csv. Off by
+# default. See sharp/rl/path_corridor.py.
+protect_path_corridor: false
+# Traversability used for the corridor FMM. false = OPTIMISTIC (unexplored cells
+# are traversable, same assumption as the planner) — the corridor traces exactly
+# the route the planner intends to take, so it catches the real doorway BEFORE it
+# is merged. Phantom exterior cells that appear on the route are not in the 3D
+# voxel map, so the veto is a no-op for them. true = PESSIMISTIC (unexplored cells
+# blocked): the corridor exists only once a fully explored path reaches the goal.
+corridor_pessimistic: false
+
+# Route-in-SCORE (threshold mode): instead of (or as well as) hard-vetoing MERGE on
+# the route corridor, fold route membership INTO the score the thresholds cut on, so
+# the policy can LEARN to keep the corridor and merge off-path under budget rather
+# than relying on the hand-coded veto. The `shortcut` feature is ≈0 on the route
+# (it scores shortcut POTENTIAL), so left to itself the score is anti-correlated with
+# the route and no threshold can protect it; this puts the route where the cut can
+# see it.  score = route_score_w * on_path + (1 - route_score_w) * coarseness.
+# Computes the same robot→goal corridor as protect_path_corridor (honours
+# corridor_pessimistic) but uses it as a FEATURE, independent of the veto. To test
+# whether the policy learns route protection on its own, pair route_in_score=true
+# with protect_path_corridor=false. Off by default.
+route_in_score: false
+route_score_w: 0.8
+
+# Value-per-byte score axis (threshold mode). Applied on top of whatever score
+# mode is active: the axis becomes the RANK of s_i / (bytes a SPLIT of block i
+# costs) instead of s_i itself. The per-step allocation is a knapsack, whose
+# optimal rule is a single threshold on that density — cutting on the raw score
+# cannot skip a high-scoring expensive block, so one 1 MB block at s=0.9 beats
+# nine 0.1 MB blocks at s=0.8 (sharp/rl/README.md §3, §8). Side
+# benefits: no tied scores (so a cut can stop anywhere, no tie-group overshoot)
+# and no block at exactly 0.0 or 1.0 (the two cut positions the softmax cannot
+# express). Costs: the score's absolute meaning is gone (with route_in_score,
+# on-path blocks no longer sit in [w_route, 1]), the obs histogram becomes
+# ~uniform, and `score` in history_blocks.csv is the rank, not the task value.
+# Affects EVERY consumer of the axis, the PPO policy included — a checkpoint
+# evaluated with this on is not comparable to its own training runs. Do not pair
+# with dualpath_use_memimpact: both price memory into the score.
+score_per_byte: false
+
+# Budget guardrail (reactive SPLIT stop). Evaluated on the fill f = used/budget
+# measured BEFORE each step's action, after the corridor veto:
+#   f >= guard_f_stop   -> every SPLIT this step is demoted to KEEP.
+#   f >= guard_f_panic  -> additionally force MERGE on the guard_panic_frac
+#                          lowest-scoring blocks that the corridor veto (or
+#                          onpath_merge_tau) does not protect. Nested inside the
+#                          stop tier, so guard_f_panic must be >= guard_f_stop;
+#                          needs per-block scores, i.e. action_mode=threshold.
+# This bounds the fill at which refinement STOPS, not the size of a step: a single
+# allowed step from just under guard_f_stop can still overshoot by whatever its
+# SPLITs cost (splitting an L2 block multiplies its voxels by 8), and it does
+# nothing about the voxels update_maps inserts after the action. Leave headroom in
+# guard_f_stop accordingly. Logged as guard_state / n_split_gated / n_merge_forced
+# in history.csv. 0 disables (default) -- the policy's thresholds alone decide.
+guard_f_stop: 0.0
+guard_f_panic: 0.0
+guard_panic_frac: 0.25
+
+# Admission guard (hard, at the point of allocation). The two knobs above are
+# feedback rules: they read a fill fraction and rewrite the action vector, which
+# bounds where refinement stops but never bounds a single step, and does nothing
+# about the voxels the next frame inserts. This one enforces the budget in the
+# map itself, on every allocation:
+#   * inserting a frame  -> new voxels are written one at a time and charged as
+#     they go. The first one that does not fit is dropped, and so is every new
+#     voxel after it in that frame. Points landing in voxels that already exist
+#     keep accumulating, since that is free.
+#   * free-space rays    -> a voxel pierced for the first time needs a new
+#     free-count entry, charged the same way.
+#   * policy actions     -> every MERGE runs first, then the SPLITs, so a step
+#     can spend the memory it just freed. Each SPLIT is priced exactly
+#     (GlobalSparseGrid.split_cost_bytes) and the first one that does not fit
+#     ends refinement for that step.
+# byte_size() <= memory_budget_bytes therefore holds at every instant, not just
+# between measurements: the map fills to the byte and then stops accepting, the
+# way a robot that has run out of memory would. Costs nothing in accuracy terms
+# when the map never approaches the budget, so it is safe to leave on for a
+# whole sweep. Logged per step in history.csv as n_voxels_admitted /
+# n_voxels_refused / n_frames_cut / n_fc_refused / n_splits_admitted /
+# n_splits_refused, and per episode in eval_results.csv.
+guard_admit: false
+
+# Two-axis action (threshold mode). The policy emits two fractions through a
+# sigmoid: q_m of the MERGE list (columns ranked by value / merge_gain, cheapest
+# value lost per byte freed first) and q_s of the SPLIT list (value /
+# split_cost, most value bought per byte spent first). A column on both cut
+# prefixes is KEEP. Merges are applied first, then the splits in list order, so
+# the admission guard keeps the best prefix when it stops. value_i =
+# exp(-d_i / value_scale_cm) with d_i the distance from the column footprint to
+# the planned route (max over the real and the optimistic route); ones until a
+# route has been traced. The obs is the guard-aware summary in
+# threshold_action.AXES_OBS_NAMES. Pair with column_blocks=true and
+# pin_out_of_band=true; score_per_byte / route_in_score / dualpath_use_memimpact
+# / onpath_merge_tau / protect_path_corridor are not consulted on this path.
+two_axes: false
+value_scale_cm: 100.0
+# Entries of the two-axis observation (threshold_action.AXES_OBS_NAMES) that are
+# zeroed after the vector is built, e.g. [budget_norm]. The network input size
+# does not change.
+axes_obs_mask: []
+# The route value field is the max over the real route and the optimistic one
+# (low-confidence obstacle cells dropped). false: the real route only.
+value_field_optimistic: true
+# Helper processes for the fast-marching work of a step, one per role: the
+# real route of the value field, the optimistic route, and the planner's field
+# for the next step (started as soon as the frame is in the map, since the
+# planner reads a snapshot of the 2D map that the policy's decision does not
+# change). Each helper runs the same function on the same inputs as the main
+# process would, so the results are the same. 3 uses all three roles, 2 the two
+# routes, 1 the real route only, 0 keeps everything in the main process (a
+# training run with many envs per node may want fewer).
+fmm_workers: 3
+# Two axes with helpers: run the navigation planner of the next step while the
+# helpers trace the routes, and use its action at the next step. The planner's
+# inputs and state are fixed by then, so the action is the same; the reward's
+# path-length measure gets the collision and visited maps as they were before.
+# Off while a video is recorded.
+plan_in_value_wait: false
+# The two path-length FMMs of the reward (before and after the actions) march
+# only out to the last measured distance plus a margin, with a full march when
+# the robot falls outside that band. The reward is the same as with the full march.
+reward_fmm_band: true
+# Pin every voxel whose L2 cell lies outside [bev_z_lo_cm, bev_z_hi_cm] at L2
+# on insert, keep it out of the action set, and write in-band voxels first
+# (by route value) so a cut frame drops the ceiling before the doorway.
+pin_out_of_band: false
+# Object goal only (two_axes): a column whose footprint holds the goal category
+# on the 2D semantic map gets value 1 and is dropped from the merge list, and a
+# cut frame writes its goal-category points first, so a detected target is
+# neither refused at the door nor coarsened away before PEANUT's STOP test sees
+# it. No effect in point mode (the semantic channels are zeros there).
+protect_goal_class: false
+# The admission half alone: a cut frame writes its goal-category points
+# first; goal columns stay on the merge list.
+protect_goal_class_admit: false
+# The value half alone: goal columns get value 1 (head of the split list,
+# costly end of the merge list, high score in r_score_alloc) but keep their
+# merge_gain, so merges can still free them. No effect in point mode.
+goal_class_value: false
+# Object goal only (two_axes): append three inputs to the observation,
+# threshold_action.AXES_OBS_GOAL_NAMES: found_goal (PEANUT's goal test holds;
+# always 1 in point mode), the fraction of columns whose footprint holds the
+# goal category, and the goal-class share of the voxels the guard refused on
+# the last step. 24 -> 27 inputs: a 24-input checkpoint is loaded through
+# resume_from (see there), and a policy trained with it is evaluated with it.
+obs_goal_feats: false
+# Map options applied to every controller alike (policy, budget cut, fixed
+# maps), off by default:
+#   prune_keep_semantic  never prune a voxel carrying class evidence (the
+#                        free-count rule is blind to detections)
+#   split_keep_hits      SPLIT gives children the parent's hits / 8 (floor 1)
+#                        instead of resetting them to 1
+#   frame_reserve_mult   apply_block_actions keeps this multiple of the EMA
+#                        frame size (voxels admitted + refused per step, in
+#                        bytes) free for the step's own frame; splits beyond it
+#                        are refused (splits_refused). 0 = off.
+prune_keep_semantic: false
+split_keep_hits: false
+frame_reserve_mult: 0.0
+# r_score_alloc: scale its coarsening half (fine resolution on low-ranked
+# columns) by the fill used/budget, so with headroom nothing pays for a
+# smaller map. Off: the term ignores the budget.
+score_alloc_fill_gate: false
+# Object-goal milestones, off by default:
+#   w_found                    one-off bonus on the step PEANUT first detects
+#                              the goal in an episode (found_goal 0 -> 1)
+#   mask_route_on_goal_switch  zero r_dpath and r_unreach on a step whose goal
+#                              PEANUT moved before detection (raw_goal_switch
+#                              logs such steps either way)
+w_found: 0.0
+mask_route_on_goal_switch: false
+# References for the guard observations: new voxels per step behind
+# admit_rate_norm (EMA / ref, clipped to 1), and the EMA rate.
+admit_rate_ref: 500.0
+guard_ema_alpha: 0.05
+# Route-clearance cap (robot radii) so a route through open space does not
+# swamp the r_clear difference.
+clear_cap: 10.0
+# Approach terms (object goal), off by default. near = 1 while the planned
+# route to PEANUT's long-term goal, after the step's action, is shorter than
+# approach_dist_m (metres):
+#   near_mult   r_refuse_all weighs (1 + near_mult * near) times as much
+#   w_headroom  r_headroom = w_headroom * near * (1 - used/budget), paid for
+#               keeping room so the frame that carries the object fits
+# The distance reuses the w_dpath FMM solve; without w_dpath it costs one
+# extra solve per step, and only when either weight is non-zero.
+approach_dist_m: 2.0
+near_mult: 0.0
+w_headroom: 0.0
+
+# Memory diagnostic: run tracemalloc in every worker and print, at each reset,
+# the allocation sites that grew most since the previous episode next to the
+# process RSS. Slows the worker; for short diagnostic runs only.
+mem_trace: false
+mem_trace_alloc: false   # also run tracemalloc and print the growing sites (slow)
+mem_trim: true           # call malloc_trim(0) at every reset (and print RSS after it under mem_trace)
+
+# Which decision maker drives action_mode=threshold in sharp/rl_eval_policy.py:
+#   policy     -> the trained PPO checkpoint (policy_save_path), the default.
+#   budget_cut -> sharp/rl/budget_cut.py, NO learning and no checkpoint: one greedy
+#                 cut on the score axis per step, sized by the remaining budget
+#                 (SPLIT the top-scoring blocks that fit the headroom to
+#                 bcut.f_target, or MERGE the bottom-scoring ones until the
+#                 overshoot is freed). Reference point for "does PPO buy anything
+#                 over a hard cut?" — see sharp/rl/README.md.
+controller: policy      # policy | budget_cut | reserve | radius | random_actions | const
+# controller=const: fixed fractions of the two lists every step (two_axes only).
+# (0, 1) on a fine map = never merge; (1, 0) with default_map_level=2 = never split.
+const_q_m: 0.0
+const_q_s: 1.0
+bcut:
+  f_target: 0.90        # fill (used/budget) the cut aims the map at
+  split_max_frac: 1.0   # cap: SPLIT at most this fraction of blocks per step
+  merge_max_frac: 0.5   # cap: MERGE at most this fraction of blocks per step
+# controller=reserve: the budget cut with a fill target that keeps room for
+# the next k_steps frames at the current rate of new voxels, at most rho_max
+# of the budget. k_steps=0 is the budget cut at f_target=1.
+reserve:
+  k_steps: 5
+  rho_max: 0.5
+# Column value: route (distance to the planned route) or radius (1 within
+# value_radius_m of the robot, 0 beyond). controller=radius pairs with the
+# latter: fine near the robot, coarse far from it.
+value_mode: route
+value_radius_m: 3.0
+# > 0: after every frame, erase every voxel farther than this from the robot.
+forget_radius_m: 0.0
+
+# Save per-episode BEV backgrounds for spatial plots of the policy: the agent's own 2D occupancy map and habitat's ground-truth
+# navmesh top-down, each with a world_cm→pixel affine so blocks overlay exactly.
+# Written to <run>/bev/ep_<N>.npz, rendered at episode end. Off by default; turn
+# on for a (short) logged eval — needs the habitat sim, so it's a no-op without.
+save_bev: false
+
+# Per-block telemetry (<run>/history_blocks.csv): one row per super-block per
+# step, i.e. num_blocks^3 rows per step. It is only read by offline
+# diagnostics and grows to many GB on long multi-worker runs — set false to skip
+# the file entirely (history.csv is unaffected).
+save_block_csv: true
+
+# Periodic training video, scheduled in GLOBAL env steps (SB3 num_timesteps,
+# summed over all workers). Every N steps the trainer arms WORKER 0, which
+# renders its next episode end to end; the trainer converts the frames to mp4 and
+# logs it to W&B as episode/video, then deletes them. Exactly one worker ever
+# renders, so the cost is ~one extra render per N steps instead of the per-step
+# JPG dump on every worker that `visualize=3` would give. 0 disables (then
+# `visualize` behaves as before). Independent of `visualize`: under
+# video_every_steps>0 the launcher's visualize value is overridden per rank.
+video_every_steps: 0
+
+# PPO policy compute device:
+#   auto -> CPU for the flat-obs MLP policy (threshold / memory_scalar), GPU for
+#           the larger MultiInputPolicy. The MLP is tiny and habitat is the
+#           bottleneck, so keeping it off the single training GPU avoids the
+#           cuBLAS-alloc failure at the first backward (GPU contention, not OOM).
+#   cuda | cpu -> force.
+policy_device: auto
+
+# Level new voxels are inserted at on first observation (L0=fine 5 cm,
+# L1=10 cm, L2=20 cm). Existing voxels are redirected to whatever level
+# already owns their position; this only sets the default for fresh cells.
+default_map_level: 0
+
+# Per-episode memory-budget randomization. If non-empty, reset() samples
+# memory_budget_bytes uniformly from this discrete set each episode so the policy
+# generalizes across memory regimes instead of overfitting one budget. Empty
+# (default) keeps the fixed memory_budget_bytes. Pass on the CLI as e.g.
+# 'budget_choices_bytes=[4e6,6e6,8e6,10e6]'.
+budget_choices_bytes: []
+
+# Start perturbation (training). With a radius > 0 every reset moves the start
+# to a random navigable point within that radius of the episode's own start and
+# gives it a random yaw, so the first frames and the map frame differ between
+# visits of the same episode. A candidate point is kept only if it is on the
+# same floor (height within start_perturb_floor_m), reachable from the original
+# start by a path of at most twice the radius plus 0.5 m, at least
+# start_perturb_clearance_m from the nearest obstacle (or as clear as the stored
+# start, when that is tighter), and leaves the goal at
+# least start_perturb_min_goal_m away by path and within start_perturb_goal_ratio
+# of the original path length to it. After start_perturb_tries failed candidates
+# the stored start is used. Evaluation leaves the radius at 0.
+# start_perturb_per_episode draws each episode's perturbation from (seed, scene,
+# episode id) instead of the worker's running stream, so one seed gives the same
+# start for an episode in every run, whatever the method, budget or episode order
+# (perturbed evaluation).
+start_perturb_radius_m: 0.0
+start_perturb_per_episode: false
+start_perturb_floor_m: 0.3
+start_perturb_clearance_m: 0.3
+start_perturb_min_goal_m: 1.0
+start_perturb_goal_ratio: 0.3
+start_perturb_random_yaw: true
+start_perturb_tries: 40
+
+# Per-step profiling. When true, step() times each phase (habitat sim /
+# planner+FMM / map update / block ops) and samples GPU stats into the t_* /
+# gpu_* columns of history.csv. The NVML columns need pynvml, otherwise they
+# stay nan. Off by default, with no overhead.
+profile: false
+# When profile=true, print a live per-worker timing + GPU-memory-attribution
+# summary (slowest phase, models-vs-habitat GPU memory) every N env steps.
+profile_log_every: 50
+
+# Per-step PLY export (diagnostic). save_ply gates ALL PLY output; with
+# ply_per_step the training CsvLoggerCallback also writes one level-coloured
+# mesh PLY per step into maps/ep<N>_frames/step_XXXX.ply — a sequence playable
+# in scripts/play_ply_frames.py to watch the SPLIT/MERGE actions evolve.
+# visualize_pruned renders prune_by_free_count voxels as yellow cubes. All off
+# by default (PLY export is heavy). Enable: save_ply=true ply_per_step=true.
+save_ply: false
+ply_per_step: false
+visualize_pruned: false
+
+# PPO hyperparameters
+ppo_epochs: 2
+ppo_clip_eps: 0.2
+gae_lambda: 0.95
+c_val: 0.25
+# Entropy bonus. With action_mode=per_block SB3 sums the entropy over all
+# heads, so the effective bonus scales with num_blocks.
+c_ent: 0.0
+max_grad_norm: 0.5
+
+# Logit bias added to the SPLIT action (index 0) of every block at fresh
+# init, applied AFTER SB3's default near-uniform init and only when no
+# checkpoint is loaded. Negative values bias toward MERGE/KEEP.
+# -1.0 -> P(SPLIT) ≈ 0.17 at step 0; 0.0 disables; +2.0 -> P(SPLIT) ≈ 0.79.
+init_split_bias: 0.0
+
+# Eval / checkpointing
+eval_only: false
+# rl_eval inherits ??? so the CLI must supply a checkpoint; rl_train overrides
+# to "" (auto-derive a path inside the Hydra run dir).
+policy_save_path: ???
+
+# ── Resume an interrupted run ─────────────────────────────────────────────────
+# Point resume_from at a checkpoint (WITHOUT the .zip suffix, e.g.
+# <run dir>/checkpoints/ckpt_65000_steps) to continue training from it: the PPO
+# weights/optimizer/num_timesteps are restored and reset_num_timesteps is
+# disabled so the global step counter (and tensorboard/wandb x-axis) carries on.
+# To keep writing to the SAME run dir and CSV files, also pass on the CLI:
+#   hydra.run.dir=<the original run dir>     (so dump_location matches; CSVs are
+#                                             then opened in APPEND mode, header
+#                                             skipped, ep_count/global continued)
+#   wandb_run_id=<id>                        (resume the same W&B run)
+# The final policy still saves to <run dir>/policy_sb3_latest, so the checkpoint
+# you resumed from is never overwritten. Leave empty for a normal fresh run.
+# rl_lr, sb3_n_steps, sb3_batch_size, c_ent, target_kl and the tensorboard dir
+# come from THIS config on resume, not from the zip (PPO.load custom_objects).
+# A checkpoint with a narrower observation than this config's (obs_goal_feats
+# on a 24-input policy) is loaded by padding the first layer of both nets with
+# zero input columns: weights, log_std and num_timesteps from the zip, a fresh
+# optimizer and every hyper-parameter from this config.
+resume_from: ""
+# W&B run id to resume. Empty = start a new W&B run.
+wandb_run_id: ""

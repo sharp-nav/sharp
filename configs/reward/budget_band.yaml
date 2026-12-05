@@ -1,0 +1,69 @@
+# @package _global_
+# Standing "tent" reward on map-fill f = used / budget.
+#
+# Unlike a telescoping potential (which only pays a one-time bonus for
+# REACHING the target and nothing for residing there), this reward is a
+# per-step function of the absolute fill level, so there is a
+# correctly-signed gradient at EVERY fill level:
+#
+#   f: 0.0 -> r = 0.0    empty map, neutral
+#      0.9 -> r = +1.0   peak: the budget is meant to be USED
+#      1.0 -> r = 0.0    exactly at budget
+#      >1  -> steeply negative (down-slope -10/ratio): recover NOW
+#
+# Reads:
+#   under budget  -> reward RISES with fill  => SPLIT to climb toward the peak
+#   near 0.9      -> reward flat at the peak => hold
+#   over budget   -> reward drops fast       => MERGE back to the safe zone
+#
+# This is implemented by the piecewise-linear budget term (w_budget_linear):
+# it rises from bl_r_lo at ratio=0 to bl_r_peak at bl_ratio_peak, then falls
+# linearly back to bl_r_lo at bl_ratio_end and keeps falling beyond. The
+# asymmetric peak (0.9, not mid-range) pulls the policy close to the limit
+# while the steep right side discourages overshoot.
+#
+# w_over is left at 0: the tent's down-slope already penalises being over
+# budget, so adding w_over would double-count. The potential shaping
+# (w_mem_dist) and the symmetric reward (w_mem) are also disabled so this
+# single, interpretable term drives the behaviour.
+#
+# Pair with obs=nearest_levels so the policy sees per-block resolution
+# composition and can choose WHICH blocks to split/merge. Restore exploration
+# at the training level (c_ent>0) so the policy discovers the state-conditioned
+# split/merge instead of collapsing to a constant action mix.
+
+# --- task signals (disabled) -------------------------------------------
+w_dist:  0.0
+w_fmm:   0.0
+w_dtg:   0.0
+
+# --- other budget signals (disabled; the tent subsumes the over penalty) --
+w_over:        0.0
+w_slack:       0.0
+w_recov:       0.0
+w_budget_zone: 0.0
+
+# --- action shaping (disabled) -----------------------------------------
+w_fine:      0.0
+w_split_all: 0.0
+
+# --- memory shaping rewards (disabled; superseded by the tent) ---------
+w_mem:      0.0
+w_mem_dist: 0.0
+
+# --- standing tent reward on map-fill ----------------------------------
+w_budget_linear: 1.0
+bl_r_lo:       0.0   # empty map -> neutral
+bl_r_peak:     1.0   # peak reward...
+bl_ratio_peak: 0.9   # ...located just under budget (use the headroom)
+bl_ratio_end:  1.0   # back to 0 at exactly budget => down-slope -10/ratio
+
+# 40 MB: a near-random policy occupies 33-62 MB in this scene, so the budget
+# leaves real room to choose (peak target = 36 MB) rather than forcing
+# constant merging like a tight 20 MB cap would.
+memory_budget_bytes: 40.0e6
+
+# Restore exploration: the previous run collapsed to a constant action mix
+# with c_ent=0.0. A small bonus keeps the policy stochastic enough to discover
+# the state-conditioned split/merge without drowning the budget signal.
+c_ent: 0.001

@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sharp-nav"
+version = "1.0.0"
+description = "SHARP: Sparse Hierarchical Adaptive Resolution Policy, an online 3D mapping pipeline under a hard memory budget"
+readme = "README.md"
+requires-python = ">=3.8"
+license = { file = "LICENSE" }
+authors = [
+  { name = "Marco De Negri" },
+  { name = "Vassili De Palma" },
+  { name = "Lorenzo Baggi" },
+  { name = "Alessio Salvatore" },
+  { name = "Daniel Barath" },
+  { name = "Jelena Trisovic" },
+]
+# The dependencies are pinned in environment.yml and requirements.txt, and some
+# of them need their own package index (README.md, Setup). Install this package
+# into that environment with `pip install -e . --no-deps`.
+dependencies = []
+
+[project.urls]
+Homepage = "https://sharp-nav.github.io"
+Repository = "https://github.com/sharp-nav/sharp"
+
+[tool.setuptools.packages.find]
+include = ["sharp*"]

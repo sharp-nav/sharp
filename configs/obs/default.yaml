@@ -1,0 +1,8 @@
+# @package _global_
+# Observation strategy for the per-block policy.
+#
+# kind:
+#   full    - score top-N/2 + bottom-N/2 super-blocks (task-important + least-important).
+#   nearest - N super-blocks nearest to the robot (used for sanity / simple debug).
+obs:
+  kind: full

@@ -1,0 +1,52 @@
+# @package _global_
+# Two-axis training with the admission guard OFF.
+#
+# Without the guard the budget has to be taught: the standing tent on
+# f = used / budget from budget_band_path.yaml does that (rises to a peak just
+# under the budget, falls steeply past it). The route terms, the clearance term
+# and the allocation term are the same as in guard_admit.yaml; r_refuse is off
+# because nothing is ever refused.
+
+# --- task signals (disabled) -------------------------------------------
+w_dist:  0.0
+w_fmm:   0.0
+w_dtg:   0.0
+
+# --- standing tent reward on map-fill (budget driver) ------------------
+w_budget_linear: 1.0
+bl_r_lo:       0.0
+bl_r_peak:     1.0
+bl_ratio_peak: 0.9
+bl_ratio_end:  1.0
+
+# --- route -------------------------------------------------------------
+w_dpath:    0.5
+dpath_cap:  50.0
+w_unreach:       0.5
+w_unreach_recov: 2.0
+w_clear:    0.2
+
+# --- sparse task reward (off) --------------------------------------------
+w_success:  0.0
+
+# --- guard (off) ---------------------------------------------------------
+w_refuse:   0.0
+refuse_ref: 100.0
+
+# --- allocation ----------------------------------------------------------
+w_score_alloc: 0.3
+
+# --- other shaping (disabled) ------------------------------------------
+w_over:        0.0
+w_slack:       0.0
+w_recov:       0.0
+w_budget_zone: 0.0
+w_fine:        0.0
+w_split_all:   0.0
+w_mem:         0.0
+w_mem_dist:    0.0
+w_budget_exact: 0.0
+
+guard_admit: false
+memory_budget_bytes: 8.0e6
+c_ent: 0.01

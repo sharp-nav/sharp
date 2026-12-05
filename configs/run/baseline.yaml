@@ -1,0 +1,6 @@
+# @package _global_
+run:
+  name: baseline
+use_mapadapt: false
+visualize: 3
+end_ep: 500

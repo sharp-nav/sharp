@@ -1,0 +1,144 @@
+% Non-learned baselines: what each one does, what is swept, and the results.
+% The tables between the BEGIN TABLE / END TABLE markers are written by
+% scripts/baselines_tex.py from the evaluations under runs/eval_baselines/;
+% the text is written by hand.
+\documentclass[10pt,letterpaper]{article}
+\usepackage[pagenumbers]{cvpr}
+\input{preamble}
+\definecolor{cvprblue}{rgb}{0.21,0.49,0.74}
+\usepackage[pagebackref,breaklinks,colorlinks,allcolors=cvprblue]{hyperref}
+\def\paperID{*****}
+\def\confName{CVPR}
+\def\confYear{2026}
+
+\title{Non-learned baselines}
+\author{}
+
+\begin{document}
+\maketitle
+
+\section{Purpose}
+The main experiments compare the policy with one non-learned rule, the budget cut, and with the two fixed resolutions.
+Here we add the rules a reader could propose instead of a learned policy, give each one the parameter sweep it needs, and compare all of them at their best parameter with the policy.
+The text describes the baselines and reports the numbers; it does not interpret them.
+
+\section{Common setup}
+\label{sec:bl_setup}
+Every baseline runs in the pipeline of the main experiments.
+The map is made of columns of 20\,cm by 20\,cm over the full height, every column has a route value, the distance of its footprint to the planned route turned into a number between 0 and 1, and two exact byte costs, what one split adds and what one merge frees.
+At every step two ranked lists are built, the merge list from the lowest value lost per byte freed and the split list from the highest value bought per byte spent, and the map is initialised at the fine level with the voxels outside the height band pinned at the coarse level.
+A baseline chooses the two fractions $q_m$ and $q_s$, how much of the merge list to merge and how much of the split list to split, at every step.
+The admission guard is on in every capped run, so the map never exceeds the budget: a frame is cut when the memory is full and a split that does not fit is refused.
+The budgets are 1, 2, 3, 4, 5, 6, 8, 16, 32 and 64\,MB and the sets are the three of the main experiments, HM3D with 29 episodes, MP3D with 45 and Gibson with 147.
+The score of a cell is the number of episodes solved, and the policy in every table is the staged policy at 4.0M steps.
+When a baseline has a parameter, we sweep it over the grid given in its section and report the whole sweep.
+The full sweep runs on HM3D, and the best value is chosen there per budget by the number of episodes solved, with the mean SPL as the tie-break. MP3D and Gibson are run only at the chosen values, and \Cref{sec:bl_comparison} compares the baselines at those values.
+
+\section{Budget cut with a fill target}
+\label{sec:bl_bcut}
+The budget cut of the main experiments aims the map at 90\% of the budget.
+Here the target is a parameter $\tau$.
+At every step the rule computes the headroom $H = \tau B - M$, with $B$ the budget and $M$ the memory used.
+If $H > 0$ it splits the longest start of the split list whose predicted cost fits in $H$ and merges nothing.
+Otherwise it merges the shortest start of the merge list whose predicted gain covers $-H$, at least one column and at most half of the list, and splits nothing.
+Voxels are turned into bytes with the bytes-per-voxel ratio read off the live map.
+We sweep $\tau$ over 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95 and 1.0; the value 0.9 is the budget cut of the main experiments, run again here in the same pipeline.
+The results are in \Cref{tab:bl_bcut}.
+
+%% TABLE bcut
+
+\section{Reserve rule}
+\label{sec:bl_reserve}
+The reserve rule is the budget cut with a fill target that moves within the episode.
+It keeps free the memory the next $k$ frames are expected to ask for.
+Let $r$ be the running mean of the voxels the frames request per step, admitted and refused alike, with the same exponential average as the guard signals of the policy, a weight of 0.05 on the new value.
+The reserve is $R = \min(k \, r \, b, \rho_{\max} B)$, with $b$ the bytes of one voxel and $\rho_{\max} = 0.5$ a cap so that at least half of the budget can always be used.
+The headroom is then $H = (B - R) - M$, and the split and merge steps are those of the budget cut.
+While the robot discovers new space $r$ is high, the reserve is large and the map stays coarse; once the map is mostly built $r$ drops and the reserve is released into resolution.
+With $k = 0$ the rule is the budget cut at $\tau = 1$.
+We sweep $k$ over 1, 2, 5, 10, 20 and 50 steps.
+The results are in \Cref{tab:bl_reserve}.
+
+%% TABLE reserve
+
+\section{Constant fractions}
+\label{sec:bl_const}
+The simplest controller in the action space of the policy uses the same two fractions at every step and reads nothing from the map.
+Since the lists are ranked again at every step and the guard refuses the splits that do not fit, a constant pair still acts on the right columns: a small $q_m$ keeps merging the columns of least value per byte, and a positive $q_s$ keeps refining the route as far as the memory allows.
+It tests whether the policy uses its observation at all, or has only found a good ratio of merging to splitting.
+We run two versions.
+\begin{itemize}
+  \item \textit{Policy means.} The mean $q_m$ and $q_s$ the policy emits per budget, measured over all its evaluation steps on the HM3D set and listed in \Cref{tab:bl_replay}, run as constants at that budget. If this matches the policy, the policy does not react to the state.
+  \item \textit{Grid.} Every pair with $q_m$ in 0.005, 0.01, 0.02, 0.05, 0.1 and 0.3 and $q_s$ in 0, 0.1 and 0.5. The grid is placed around the policy means: the policy merges a few percent of the merge list per step and splits almost nothing, since the map starts fine.
+\end{itemize}
+The results of the grid are in \Cref{tab:bl_const_grid}; the policy means are a row of \Cref{tab:bl_comparison}.
+
+%% TABLE replay
+
+%% TABLE const_grid
+
+\section{All medium}
+\label{sec:bl_medium}
+The two fixed resolutions of the main experiments, every voxel at 5\,cm and every voxel at 20\,cm, get the middle level as a third reference.
+Every new voxel is inserted at 10\,cm, inside or outside the height band, and nothing is ever split or merged.
+With the guard on the map fills to the budget and then refuses every new voxel; without the cap it gives the success of the medium resolution with unlimited memory, which does not depend on the budget and is run once.
+Both are rows of \Cref{tab:bl_comparison}.
+
+\section{Fine near the robot, coarse far from it}
+\label{sec:bl_radius}
+A local window at full resolution is what many navigation stacks keep.
+Here the route value of a column is replaced by its distance to the robot: a column within $r$ metres of the robot on the floor plane has value 1 and every other column has value 0.
+The split list then starts with the near columns and the merge list with the far ones, and at every step the rule splits every near column and merges every far column, with the guard refusing the splits that do not fit.
+A column that leaves the window is merged on the next step, and one that enters it is split.
+We sweep $r$ over 1, 2, 3 and 5\,m; the depth camera sees up to 5\,m.
+The results are in \Cref{tab:bl_radius}.
+
+%% TABLE radius
+
+\paragraph{Forgetting the far voxels.}
+A second version bounds the memory the way a local map does: after every frame, every voxel farther than $r$ metres from the robot is erased, at every level and inside or outside the height band, and the 2D map the planner reads is repainted from the voxels that remain.
+The window is fine and everything outside it is gone, so the planner routes through forgotten space as if it were unexplored.
+We sweep $r$ over 2, 3 and 5\,m.
+The results are in \Cref{tab:bl_forget}.
+
+%% TABLE forget
+
+\section{MAP-ADAPT}
+\label{sec:bl_mapadapt}
+MAP-ADAPT (Zheng et al., ECCV 2024) builds a single TSDF map whose resolution follows the semantic class and the geometric complexity of each surface.
+We run its released implementation in place of our 3D map and keep everything else of the pipeline: the frames and poses it receives, the 2D map, the planner and the episodes.
+\begin{itemize}
+  \item \textit{Levels.} A base voxel is 20\,cm and can hold a child array at 10\,cm or at 5\,cm, the three levels of our map. The other parameters are those of the released code: blocks of $16^3$ base voxels, a truncation distance of 20\,cm and curvature thresholds of 0.05 and 0.1.
+  \item \textit{Classes.} The classes come from the Mask R-CNN of the object-goal pipeline, which runs for this baseline only. Chair and sofa are fine, plant and TV are medium, and bed, toilet and background are coarse, as in the first class allocation of the MAP-ADAPT paper. Fireplace, bathtub and mirror have no counterpart there and take the level of the closest class, coarse.
+  \item \textit{Curvature.} The change of curvature is the smallest eigenvalue over the sum of the three eigenvalues of the covariance of the points within 10\,cm, computed at every second pixel of the full-resolution depth with the neighbours taken from the same pixels. On the demo frames released with MAP-ADAPT this reproduces their curvature images.
+  \item \textit{2D map.} For every base voxel we read the level the MAP-ADAPT mesher reads, the finest one whose child array holds an observed voxel. A voxel is an obstacle when it was observed and the surface passes through it, an absolute distance of at most half its size, which is the TSDF counterpart of a cell that holds a depth point in our map. The height band is decided on the 20\,cm cell as in our map.
+\end{itemize}
+MAP-ADAPT has no memory budget, so it first runs without a cap.
+We report its memory in three ways, each the peak over the episode measured after every frame and averaged over the episodes.
+\begin{itemize}
+  \item \textit{All allocated.} Every voxel the implementation holds, at 688 bytes, the per-voxel cost of our map. A block is allocated as a dense array of $16^3$ voxels when one of them is touched, and a refined voxel receives its whole child array at once, as do its 26 neighbours. A refined voxel also keeps its parent.
+  \item \textit{Observed only.} The same, restricted to the voxels with at least one measurement. This is what a sparse implementation of the same method would store.
+  \item \textit{MAP-ADAPT count.} The byte count of the implementation itself, which prices a voxel at its stored fields, about 21 bytes on average, over all allocated voxels.
+\end{itemize}
+Our maps also pay 196 bytes for the free count of every voxel a ray has crossed; the two MAP-ADAPT counts at our price do not include it.
+The results are in \Cref{tab:bl_mapadapt}.
+
+%% TABLE mapadapt
+
+We then give MAP-ADAPT a budget on its own count, the third one above, in the same way as the other baselines receive one on ours.
+Before each frame we keep a copy of the map; if the frame pushes the count over the budget, the copy is restored and the frame is refused whole, so the count never exceeds the budget.
+Since MAP-ADAPT prices a voxel at about 21 bytes and our map at 688 bytes, the same budget lets MAP-ADAPT hold many more voxels than our map.
+\Cref{tab:bl_mapadapt_budget} gives the result per budget, and the episodes solved are also a row of \Cref{tab:bl_comparison}.
+
+%% TABLE mapadapt_budget
+
+\section{Comparison at the best parameters}
+\label{sec:bl_comparison}
+\Cref{tab:bl_comparison} puts every baseline at its best parameter next to the policy and the fixed resolutions, and \Cref{tab:bl_chosen} lists the parameter behind each cell.
+The best parameter is chosen per budget on the HM3D evaluation episodes and applied unchanged to MP3D and Gibson. On HM3D each swept baseline is therefore shown at the best its sweep can reach there, while on MP3D and Gibson the choice was made on other scenes.
+
+%% TABLE comparison
+
+%% TABLE chosen
+
+\end{document}

@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the paper below."
+title: "SHARP: Sparse Hierarchical Adaptive Resolution Policy"
+type: software
+license: MIT
+repository-code: "https://github.com/sharp-nav/sharp"
+url: "https://sharp-nav.github.io"
+authors:
+  - family-names: "De Negri"
+    given-names: "Marco"
+  - family-names: "De Palma"
+    given-names: "Vassili"
+  - family-names: "Baggi"
+    given-names: "Lorenzo"
+  - family-names: "Salvatore"
+    given-names: "Alessio"
+  - family-names: "Barath"
+    given-names: "Daniel"
+  - family-names: "Trisovic"
+    given-names: "Jelena"
+preferred-citation:
+  type: unpublished
+  title: "SHARP: Sparse Hierarchical Adaptive Resolution Policy"
+  year: 2026
+  authors:
+    - family-names: "De Negri"
+      given-names: "Marco"
+    - family-names: "De Palma"
+      given-names: "Vassili"
+    - family-names: "Baggi"
+      given-names: "Lorenzo"
+    - family-names: "Salvatore"
+      given-names: "Alessio"
+    - family-names: "Barath"
+      given-names: "Daniel"
+    - family-names: "Trisovic"
+      given-names: "Jelena"

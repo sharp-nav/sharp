@@ -1,0 +1,24 @@
+# @package habitat
+# Gibson PointNav (pointnav_gibson_v2) for generalization tests: habitat/rl.yaml
+# with the task and dataset swapped from ObjectNav to PointNav. Only meaningful
+# with goal_mode=point — there is no object goal, and resolve_point_goal falls
+# back to the episode's goal position (PointNav goals carry no view points).
+# Expects the episodes and the scenes under $SHARP_DATA/data/ (README.md, Paths).
+defaults:
+  - rl
+  - _self_
+
+TASK:
+  TYPE: Nav-v0
+  SENSORS: [COMPASS_SENSOR, GPS_SENSOR]
+  DISTANCE_TO_GOAL:
+    DISTANCE_TO: POINT
+  # PointNav challenge success: STOP called within 0.2 m (geodesic) of the goal.
+  # Read only with point_challenge_rule=true.
+  SUCCESS:
+    SUCCESS_DISTANCE: 0.2
+DATASET:
+  TYPE: PointNav-v1
+  DATA_PATH: "${oc.env:SHARP_DATA}/data/pointnav_gibson_v2/{split}/{split}.json.gz"
+  # Holds gibson -> ../gibson_habitat_trainval, since episodes name gibson/<Scene>.glb.
+  SCENES_DIR: "${oc.env:SHARP_DATA}/data/gibson_scene_datasets/"

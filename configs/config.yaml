@@ -1,0 +1,246 @@
+defaults:
+  - _self_
+  - habitat: base
+  - run: baseline
+
+run_name: ${run.name}
+
+exp:
+  tag: ???
+  scratch_root: ${oc.env:SHARP_RUNS}
+
+# Run control
+seed: 1
+no_cuda: false
+sem_gpu_id: 0
+# Parallel rollout workers for PPO training
+num_envs: 1
+# GPU placement for the workers. null for same sem_gpu_id for every worker; else a list of
+# device ids assigned round-robin (e.g. [0,1] on a 2-GPU node).
+env_gpu_ids: null
+# SubprocVecEnv process start method (num_envs>1 only). forkserver/spawn are
+# CUDA-safe; plain fork is unsafe once CUDA is initialised in the parent.
+vec_start_method: forkserver
+# Habitat episode-iterator shuffle. Only turn on for
+# full-dataset training where you actually want randomized episode order.
+shuffle_episodes: false
+# Habitat dataset split to load episodes from ('val' or 'train'; fills the
+# {split} template in habitat.DATASET.DATA_PATH). 'val' everywhere by default
+# — it's what every episode_idx / episode_indices value in this repo's scripts
+# and docs is indexed against. Switch to 'train' deliberately; indices do NOT
+# carry over between splits.
+dataset_split: val
+visualize: 3
+start_ep: 0
+end_ep: 500
+use_mapadapt: false
+# 3D mapper: ours (GlobalSparseGrid) | mapadapt_cpp (original MAP-ADAPT through
+# the mapadapt_py binding; needs use_mapadapt=true, and runs Mask R-CNN also in
+# point-goal mode). The mapadapt_* keys only apply to mapadapt_cpp.
+mapper: ours
+mapadapt_voxel_size_m: 0.20     # base voxel, children at /ratio_middle and /ratio_small
+mapadapt_ratio_middle: 2
+mapadapt_ratio_small: 4
+mapadapt_voxels_per_side: 16
+mapadapt_truncation_m: 0.20
+mapadapt_mode: geo_semantic     # geo_semantic | semantic | geo | plain
+# What a pixel without a Mask R-CNN detection tells MAP-ADAPT: none (label 0,
+# MAP-ADAPT's code for no semantic information; it skips the semantic update
+# and still fuses the geometry) | background (label 1 with probability 1) |
+# auto (default): background for a point goal, none for an object goal, the
+# encodings the point-goal and object-goal results were produced with. With
+# background the object-goal target reaches the 2D map too scattered to pass
+# PEANUT's goal erosion.
+mapadapt_undetected: auto
+mapadapt_adaptive: true
+mapadapt_threads: 1
+only_explore: 0
+use_gt_seg: 0
+evaluation: null       # local | remote  (habitat.Challenge; unused by the entry points here)
+
+# Weights & Biases destination (override on the CLI to redirect a run).
+wandb_entity: null   # null: the default entity of the logged-in W&B account
+wandb_project: sharp
+# Extra W&B tags for filtering/grouping runs (e.g. wandb_tags=[ablation,v2]).
+# Auto-tags (reward:/obs:/action:/ep#/nenvs#) are added on top of these.
+wandb_tags: []
+
+# Model weights
+seg_model_wts: ${oc.env:SHARP_DATA}/weights/peanut/mask_rcnn_R_101_cat9.pth
+pred_model_wts: ${oc.env:SHARP_DATA}/weights/peanut/pred_model_wts.pth
+pred_model_cfg: ${oc.env:SHARP_DATA}/weights/peanut/pred_model_cfg.py
+prediction_window: 720
+
+# Env / sensor params
+env_frame_width: 640
+env_frame_height: 480
+frame_width: 160
+frame_height: 120
+max_episode_length: 500
+task_config: tasks/objectnav_gibson.yaml
+camera_height: 0.88
+# Column-block mode: super-blocks are 2D (x,y) columns confined to the influential
+# BEV obstacle band [bev_z_lo_cm, bev_z_hi_cm] (the heights the planner projects).
+# Refinement is spent only there; voxels above/below stay coarse.
+column_blocks: false
+bev_z_lo_cm: 25.0         # influential band lower bound (cm)
+bev_z_hi_cm: null         # influential band upper bound (cm); null → camera_height+1 (=89)
+# Hovering agent (sharp/rl/drone_mode.py). drone_height (m above the floor) turns it
+# on: the scene mesh replaces the navmesh (sharp/drone_space.py), the cameras fly
+# at that height, and the obstacle band covers the body [height + body[0],
+# height + body[1]]. drone_height_2 moves the drone to a second height once the
+# remaining distance to the goal drops below drone_change_frac of the initial
+# one; drone_change_mode says what the map does then (reslice | restart | keep).
+drone_height: null
+drone_height_2: null
+drone_body_1: [-0.15, 0.15]
+drone_body_2: [-0.15, 0.15]
+drone_radius_m: 0.18
+drone_change_frac: 0.5
+drone_change_mode: reslice
+drone_compact_old_band: true
+drone_pin_union: false    # pin band over both bodies from the start, so the second height keeps detail
+drone_return: false       # two legs: to the goal at drone_height, then back to the start at drone_height_2
+drone_leg2: none          # none | return | onward: the second leg at drone_height_2 goes back to the start or on to a third point
+drone_leg2_dist_m: [3.0, 8.0]   # onward: geodesic distance of the third point from the goal, at the second height
+drone_grid_root: ${oc.env:SHARP_RUNS}/drone_grids
+# Dual-path block score: score = max(exp(-λ·dist_to_real_route), exp(-λ·dist_to_optimistic_route))
+# where the optimistic route is traced after removing low-confidence obstacle cells (conf < tau).
+score_mode: ""            # "" → default (0.9*shortcut+0.1*coarseness); "dualpath" → the score above
+dualpath_lambda: 0.1      # on_route = exp(-λ·dist_to_route); 1/cells, larger = tighter
+dualpath_conf_tau: 0.7    # optimistic route: drop obstacle cells with conf below this
+dualpath_cost_w: 0.5      # combined = task*(1 - w*memory_impact); 0 → pure task, 1 → strong cost penalty
+dualpath_use_memimpact: true  # false → drop memory_impact entirely (combined = task, pure path-fidelity)
+dualpath_budget_gate: false   # true → scale the memory-cost term by fill=used/budget so the score
+                              #         (and thus the learned cut) is BUDGET-ADAPTIVE
+dualpath_fill_ref: 0.8        # fill at which the budget gate reaches full strength (used/budget)
+dualpath_gate_clip: true      # true → gate clipped to [0,1] (saturating, for training); false →
+                              #        linear used/budget (graded across budgets, for visualisation)
+# Pruning cache: replay the last N frames of free-space samples against SPLIT
+# children so over-thick coarse obstacles are thinned the same step they refine.
+split_replay_buffer_size: 256   # 0 disables the cache/replay
+prune_conf_threshold: 0.5       # prune voxels with conf below this (free > hit·(1-τ)/τ)
+hfov: 79.0
+turn_angle: 30
+min_depth: 0.5
+max_depth: 5.0
+# Measurement noise (generalization tests, all off by default):
+depth_noise_mult: 0.0  # > 0 → habitat-sim RedwoodDepthNoiseModel with this noise_multiplier
+pose_noise_xy: 0.0     # drifting odometry instead of GT GPS: translation std per metre travelled
+pose_noise_th: 0.0     #   and heading std (rad) per step that moved; scoring stays ground truth
+# Actuation noise (evaluation only): > 0 → FORWARD and the turns are executed with
+# habitat-sim's PyRobot noise model (LoCoBot, proportional controller) at this
+# multiplier; 0.5 is the Habitat 2020 PointNav challenge setting. At 0.5 a turn is
+# off by up to 12 degrees and a FORWARD by up to 15 degrees and 25 cm sideways.
+actuation_noise_mult: 0.0
+# Pose source (evaluation only). gt: GPS+compass. slam: an off-the-shelf SLAM
+# package tracks the RGB-D stream in a side process (sharp/slam) and its pose
+# replaces GPS+compass; the map, planner and policy are unchanged and scoring
+# stays ground truth. Install with cluster/install_slam_env.sh.
+pose_source: gt
+slam_backend: cuvslam    # cuvslam | oracle (ground truth through the same plumbing; must reproduce gt)
+slam_python: ""          # interpreter of the SLAM env; "" → $SLAM_PYTHON, else the 'cuvslam' env next to the active one
+slam_substeps: 8         # RGB-D frames the SLAM gets per action; all but the last are rendered for it alone. 1 = action frames only
+slam_loop_closure: true  # use the loop-closed SLAM pose; false = the SLAM's odometry pose (smooth, drifts)
+# The SLAM's depth frames. 0 / 0: what the agent's depth sensor delivers
+# (min_depth..max_depth, no reading outside). > 0: the simulator's depth with
+# this range instead, e.g. 0.1 / 10 for a camera that still measures a surface
+# the robot is standing against (where cuVSLAM otherwise gets no depth at all).
+slam_depth_min: 0.0
+slam_depth_max: 0.0
+# The SLAM's step over an action (its motion since its previous pose, seen from
+# the camera) is taken when it is possible for the actions executed: 0.25 m per
+# FORWARD + slam_gate_m, commanded turns ± slam_gate_deg, no tilt (the camera
+# stays level; 5 deg) and no more lift than the distance moved (+ 5 cm).
+# Otherwise, and while tracking is lost, the pose is dead-reckoned for that
+# step (turns applied, FORWARD holds).
+# 0.5 m / 20 deg only catches gross jumps. 0.05 m / 3 deg also catches the
+# single-step errors of cuVSLAM, but compares with the commanded motion, so it
+# is only valid without actuation noise: with it the true motion itself leaves
+# that tolerance and correct poses would be thrown away.
+slam_gate_m: 0.5
+slam_gate_deg: 20.0
+num_local_steps: 1
+
+# Mapping
+num_sem_categories: 10
+sem_pred_prob_thr: 0.95
+goal_thr: 0.985
+global_downscaling: 2
+vision_range: 100
+map_resolution: 5
+du_scale: 1
+map_size_cm: 4800
+cat_pred_threshold: 5.0
+map_pred_threshold: 0.1
+exp_pred_threshold: 1.0
+
+# Navigation
+col_rad: 4.0
+goal_erode: 3
+collision_threshold: 0.20
+# Nav-agent step counter (peanut_agent.update_maps). GOAREnv raises it above
+# max_episode_length at construction, so max_episode_length is the only cap.
+timestep_limit: 499
+grid_resolution: 24
+magnify_goal_when_hard: 100
+# Forbid an immediate LEFT<->RIGHT turn reversal (substitutes FORWARD instead)
+# — see oscillating_planner.md Solution 1. Set false to restore the original,
+# undamped turn-decision behavior (e.g. for an A/B comparison).
+reversal_debounce: true
+# When the FMM finds no path at all on the real obstacle map (replan=True —
+# e.g. a coarse voxel plugs a doorway), retry once on a 1px-eroded map so a
+# thin spurious "plug" doesn't block an otherwise-real gap. Set false to
+# disable: a failed first solve is used as-is (its best-effort STG), instead
+# of silently routing through what the real map shows as closed.
+replan_erosion_fallback: true
+# Cells the FMM distance field cannot reach from the goal. false: they get the
+# largest reached distance + 1, which is tiny when the goal is sealed into a pocket
+# of a few cells on the map, so the robot reads "arrived" from anywhere. true: they
+# get a fixed large distance, so a sealed goal reads as "no route" instead.
+fmm_unreachable_far: false
+# Planner FMM marches only out to the robot's distance of the previous step plus
+# a margin, with a full march when the robot falls outside that band. The
+# short-term goal, stop and replan decisions are the same as with the full march;
+# the stored distance field (FMM map panel, the logged mean FMM distance, the
+# block features) is then known only inside the band.
+planner_fmm_band: false
+# Under the arrival rule a proposed STOP is sent to the simulator as FORWARD.
+# true: the navigator records the FORWARD it actually sent, so its collision check
+# and untrap recovery run; false: it keeps believing it stopped.
+arrival_sync_forward: false
+dist_weight_temperature: 500.0
+goal_reached_dist: 75.0
+update_goal_freq: 10.0
+switch_step: 0.0
+# What the agent navigates to, and what "success" means:
+#   point    — one target per episode (the goal view point nearest the start by
+#              geodesic distance), resolved in GOAREnv.reset(). The planner
+#              routes to its map pixel; STOP fires within success_distance of
+#              its world position; success/SPL are measured against it. No
+#              segmentation or map-prediction model is loaded.
+#   semantic — PEANUT's own object-nav, scored exactly as the Habitat
+#              challenge does: the agent's STOP ends the episode and habitat's
+#              SUCCESS / SPL measures (TASK.SUCCESS.SUCCESS_DISTANCE from a goal
+#              view point, configs/habitat/*.yaml) decide. success_distance is
+#              not used.
+goal_mode: semantic
+# Point goal only: success is scored within this many metres of the goal.
+success_distance: 0.3
+# Point goal scored as the PointNav challenge does instead: the agent's STOP
+# ends the episode and habitat's SUCCESS / SPL decide (STOP within
+# TASK.SUCCESS.SUCCESS_DISTANCE of the goal, geodesic — 0.2 m in
+# configs/habitat/gibson.yaml and mp3d.yaml). success_distance is then unused.
+point_challenge_rule: false
+export_ply: false
+visualize_ply: false
+class_levels_file: null
+
+hydra:
+  run:
+    dir: ${exp.scratch_root}/${run_name}/${exp.tag}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: ${exp.scratch_root}/${run_name}/${exp.tag}/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}
+  job:
+    chdir: false

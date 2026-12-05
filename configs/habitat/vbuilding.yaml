@@ -1,0 +1,21 @@
+# @package habitat
+# Virtual building: several MP3D storeys joined into one large single-floor scene
+# (scripts/build_virtual_building.py, cluster/build_virtual_building.sbatch), with
+# PointNav episodes that start in one scan and end in another. habitat/gibson.yaml
+# with the episodes and the scene swapped; the navigation stack is unchanged.
+# The scene is larger than the default 48 m map and its episodes are longer than
+# 500 steps, so a run adds the overrides the build report prints, e.g.
+#   map_size_cm=14400 global_downscaling=6 max_episode_length=3000
+# (the planner window stays map_size_cm / global_downscaling = 24 m).
+# VBUILDING picks the building (default vb01).
+defaults:
+  - gibson
+  - _self_
+
+ENVIRONMENT:
+  # max_episode_length (configs/config.yaml) is the step cap; habitat's must not bind first.
+  MAX_EPISODE_STEPS: 100000
+DATASET:
+  DATA_PATH: "${oc.env:SHARP_DATA}/data/vbuilding/pointnav_${oc.env:VBUILDING,vb01}/{split}/{split}.json.gz"
+  # Episodes name mp3d/<name>/<name>.glb, so the scene loads like an MP3D scan.
+  SCENES_DIR: "${oc.env:SHARP_DATA}/data/vbuilding/"

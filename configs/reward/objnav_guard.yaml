@@ -1,0 +1,67 @@
+# @package _global_
+# Object-goal training with the admission guard ON (goal_mode=semantic).
+#
+# Same shape as guard_admit.yaml, with the terms a point-goal policy never
+# needed. In object-nav the newest frame decides the episode: the object is
+# seen late, PEANUT's STOP needs it in the map, and exploration needs the
+# explored area to keep growing. So:
+#   r_refuse_all   every entry the guard dropped this step (new voxels,
+#                  free-count entries, splits), route value or not
+#   r_success      the challenge success, once, at the end
+#   r_step         a living cost, so finishing sooner is worth something
+#   r_score_alloc  kept (fine where the route value is high), but its
+#                  coarsening half is scaled by the fill: at the cap the trade
+#                  is the original, with headroom nothing pays for a smaller
+#                  map (the goal may sit anywhere off the predicted route)
+#   route terms    halved: pin['goal'] is PEANUT's predicted long-term goal
+#                  here and moves every update_goal_freq steps
+#   r_refuse       OFF: its route weighting makes off-route refusals free
+# --- task signals (disabled) -------------------------------------------
+w_dist:  0.0
+w_fmm:   0.0
+w_dtg:   0.0
+# --- functions of used / budget: constants under the guard -------------
+w_budget_linear: 0.0
+w_over:        0.0
+w_slack:       0.0
+w_recov:       0.0
+w_budget_zone: 0.0
+w_fine:        0.0
+w_split_all:   0.0
+w_mem:         0.0
+w_mem_dist:    0.0
+w_budget_exact: 0.0
+# --- route -------------------------------------------------------------
+# 0.1, not guard_admit's 0.5 halved: at 0.25 the probe paid 0.57 per step
+# for the route shortening, twice the refusal term, mostly for walking.
+w_dpath:    0.1
+dpath_cap:  50.0
+w_unreach:       0.25
+w_unreach_recov: 1.0
+w_clear:    0.1
+# --- guard ---------------------------------------------------------------
+w_refuse:   0.0
+refuse_ref: 100.0
+w_refuse_all:   0.5
+# One frame's worth of entries: the 10k-step probe (2026-10-23) refused a
+# median 167 and a 90th-percentile 2448 per step, and 500 put 46% of the
+# steps at the cap, where the penalty is flat and teaches nothing.
+refuse_all_ref: 2500.0
+# --- episode ---------------------------------------------------------------
+w_success: 20.0
+w_step:    0.02
+# --- approach (off here; the variant passes near_mult=1.0 w_headroom=0.2) -
+# near = planned route to the long-term goal < approach_dist_m; near_mult
+# scales r_refuse_all by (1 + near_mult * near), w_headroom pays near * (1 - fill).
+# approach_dist_m: 2.0
+# near_mult:  0.0
+# w_headroom: 0.0
+# --- milestones (off here, set on the command line) ----------------------
+# w_found: 0.0                       # bonus on the first detection of the goal
+# mask_route_on_goal_switch: false   # zero route terms when PEANUT moves its goal
+# --- allocation ----------------------------------------------------------
+w_score_alloc: 0.3
+score_alloc_fill_gate: true
+guard_admit: true
+memory_budget_bytes: 8.0e6
+c_ent: 0.01

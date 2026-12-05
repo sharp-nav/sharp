@@ -1,0 +1,35 @@
+# @package _global_
+# Reward weights for GOAREnv._compute_reward. Set a weight to 0 to disable
+# that term. See sharp/rl/goar_env.py for the formula.
+#
+# Swap whole presets from the CLI: reward=all_fine | reward=all_merge.
+
+# Task signals
+w_dist:  0.0     # progress: (prev_dist - cur_dist) / init_dist
+w_fmm:   0.0     # -mean FMM distance (m) over reachable cells
+w_dtg:   0.0     # -distance_to_goal (m)
+
+# Budget shaping  (used = global_map_3D.byte_size(); over/slack in [0, 1])
+w_over:  0.0     # subtracts w_over * over
+w_slack: 0.0     # adds    w_slack * slack
+w_recov: 0.0     # adds    w_recov * over * frac_merge (incentive to recover)
+
+# Action shaping
+w_fine:       0.0   # adds w_fine * frac_split  (bias toward fine resolution)
+w_split_all:  0.0   # sanity: same as w_fine (kept for explicit naming)
+
+# Potential-based memory-distance reward.
+# Set w_mem_dist != 0 to enable: rewards moving used/budget toward mem_target
+# each step, r = w_mem_dist * (|f_before - target| - |f_after - target|).
+w_mem_dist: 0.0
+mem_target: 0.9
+
+# Step-function budget reward (alternative to smooth over/slack/recov above).
+# Set w_budget_zone != 0 to enable.
+w_budget_zone: 0.0
+r_zone_over:  -10.0   # used > budget
+r_zone_under:  -2.0   # used < r_zone_lo * budget
+r_zone_ok:     5.0    # in the [r_zone_lo*budget, budget] sweet spot
+r_zone_lo:     0.8
+
+memory_budget_bytes: 1.0e6  # 1 MB

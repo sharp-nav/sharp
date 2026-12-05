@@ -1,0 +1,17 @@
+Bootstrap: docker
+From: osrf/ros:noetic-desktop-full
+
+%post
+    export DEBIAN_FRONTEND=noninteractive
+    echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99sandbox
+    apt-get update
+    apt-get install -y --no-install-recommends \
+        python3-catkin-tools python3-wstool python3-osrf-pycommon \
+        protobuf-compiler libprotobuf-dev autoconf automake libtool \
+        libgoogle-glog-dev libgflags-dev git wget curl ca-certificates \
+        python3-pip python3-numpy python3-opencv python3-dev pybind11-dev
+    rm -rf /var/lib/apt/lists/*
+
+%environment
+    export LC_ALL=C.UTF-8
+    export LANG=C.UTF-8

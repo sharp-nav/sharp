@@ -1,0 +1,68 @@
+# @package _global_
+# Budget-band tent + path-fidelity task signal.
+#
+# Combines the two halves we validated separately:
+#   - budget_band.yaml's standing "tent" on fill f = used/budget: a correctly
+#     signed gradient at EVERY fill level (rises under budget -> SPLIT to the
+#     peak at 0.9, falls steeply over budget -> MERGE back NOW). This is the
+#     budget driver the saturated w_over in path_fidelity lacked.
+#   - path_fidelity.yaml's reachability signal: a DENSE per-step cost while the
+#     goal is unreachable + a POTENTIAL term that rewards REOPENING the route.
+#
+# Why both: with medium-init the route is always passable, so success is pinned
+# at 1.0 and the tent is the only (weak) teacher -> the policy floats near the
+# budget edge but never learns WHERE to put resolution. Pair this reward with
+# default_map_level=2 (COARSE init): now an UN-split route is blocked (ep3 toilet
+# is coarse-fails / fine-succeeds), so success drops and the reachability term
+# pays the policy to SPLIT the route open. route_in_score sends those splits to
+# the corridor first; the tent's budget cap forces it to keep off-path coarse.
+# NOTE the launchers now default to DEFAULT_LEVEL=0 (fine init), which is NOT
+# that pairing: with an already-passable route the reachability term is a weak
+# teacher and the budget tent does most of the work. Pass DEFAULT_LEVEL=2 to
+# reproduce the regime this preset was tuned in.
+#
+# The flat w_unreach is SMALL on purpose (thr_v5 post-mortem: a large flat
+# unreachable cost is inert -- once the route is broken it is a constant the
+# action can't move, the value fn absorbs it, the policy ignores it). The
+# POTENTIAL recovery term (w_unreach_recov) carries the per-action gradient back
+# out of the blocked regime.
+
+# --- task signals (disabled) -------------------------------------------
+w_dist:  0.0
+w_fmm:   0.0
+w_dtg:   0.0
+
+# --- standing tent reward on map-fill (budget driver) ------------------
+w_budget_linear: 1.0
+bl_r_lo:       0.0   # empty map -> neutral
+bl_r_peak:     1.0   # peak reward...
+bl_ratio_peak: 0.9   # ...just under budget (use the headroom)
+bl_ratio_end:  1.0   # back to 0 at budget => steep -10/ratio down-slope beyond
+
+# --- path-fidelity penalty (route lengthening) -------------------------
+w_dpath:    0.5
+dpath_cap:  50.0
+
+# --- dense task proxy: goal-unreachable (small flat + potential) -------
+w_unreach:       0.5  # small standing cost while the route is broken
+w_unreach_recov: 2.0  # potential: + on reopening the route, - on newly blocking it
+
+# --- other shaping (disabled; the tent subsumes the over penalty) -
+w_over:        0.0
+w_slack:       0.0
+w_recov:       0.0
+w_budget_zone: 0.0
+w_fine:        0.0
+w_split_all:   0.0
+w_mem:         0.0
+w_mem_dist:    0.0
+
+# 8 MB: the validated SCARCE regime (path_fidelity §4.5) where keeping the route
+# fine actually matters. With coarse init the policy MUST spend its budget on the
+# corridor to succeed. Overridden by MEM_BUDGET of the launchers if set.
+memory_budget_bytes: 8.0e6
+
+# Restore exploration so PPO escapes the split-heavy init basin (the c_ent=0 run
+# froze at a constant action mix). Box(3) is a single Gaussian head, so the
+# MultiDiscrete entropy-scaling caveat does not apply.
+c_ent: 0.01

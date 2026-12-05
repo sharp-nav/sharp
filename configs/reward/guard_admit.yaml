@@ -1,0 +1,51 @@
+# @package _global_
+# Two-axis training with the admission guard ON.
+#
+# The map itself holds the byte budget (guard_admit), so every reward that is a
+# pure function of used / budget is off: the guard pins f at 1 for most of the
+# episode and those terms would be constants. What is left pays for the task:
+#   r_dpath        this step's merges lengthened or broke the planned route
+#   r_unreach      standing cost while the route is broken + potential on reopening
+#   r_clear        free margin along the route, eaten by merges near the corridor
+#   r_refuse       task value the guard refused from this step's frame
+#   r_score_alloc  fine resolution sits where the route value is high
+# refuse_ref is the mean per-step route value of new voxels, read off a
+# guard-off run (raw_refuse_new_value in history.csv).
+
+# --- task signals (disabled) -------------------------------------------
+w_dist:  0.0
+w_fmm:   0.0
+w_dtg:   0.0
+
+# --- functions of used / budget: constants under the guard -------------
+w_budget_linear: 0.0
+w_over:        0.0
+w_slack:       0.0
+w_recov:       0.0
+w_budget_zone: 0.0
+w_fine:        0.0
+w_split_all:   0.0
+w_mem:         0.0
+w_mem_dist:    0.0
+w_budget_exact: 0.0
+
+# --- route -------------------------------------------------------------
+w_dpath:    0.5
+dpath_cap:  50.0
+w_unreach:       0.5
+w_unreach_recov: 2.0
+w_clear:    0.2
+
+# --- sparse task reward (off) --------------------------------------------
+w_success:  0.0
+
+# --- guard ---------------------------------------------------------------
+w_refuse:   0.1
+refuse_ref: 100.0
+
+# --- allocation ----------------------------------------------------------
+w_score_alloc: 0.3
+
+guard_admit: true
+memory_budget_bytes: 8.0e6
+c_ent: 0.01

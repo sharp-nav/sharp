@@ -1,0 +1,12 @@
+# @package habitat
+# MP3D PointNav (pointnav_mp3d_v1): habitat/gibson.yaml with the MP3D episodes
+# and scenes. Point goals only, as for Gibson. Expects the data under
+# $SHARP_DATA/data/ (README.md, Paths).
+defaults:
+  - gibson
+  - _self_
+
+DATASET:
+  DATA_PATH: "${oc.env:SHARP_DATA}/data/pointnav_mp3d_v1/{split}/{split}.json.gz"
+  # Episodes name mp3d/<scan>/<scan>.glb; the scans are unzipped to 3dv/data/mp3d/.
+  SCENES_DIR: "${oc.env:SHARP_DATA}/data/"

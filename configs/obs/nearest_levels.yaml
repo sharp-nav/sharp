@@ -1,0 +1,20 @@
+# @package _global_
+# N super-blocks nearest to the robot, same deterministic selection as
+# 'nearest', but each block's feature vector is extended with its 3-way
+# resolution composition (9 features total):
+#
+#   shortcut    — FMM-based shortcut score at the super-block centre
+#   free_neigh  — fraction of 4 horizontal neighbours that are empty
+#   density     — normalised hit count over the super-block
+#   level_frac  — fraction of L0 voxels present out of capacity
+#   dist_goal   — normalised 2-D distance to goal pixel
+#   dist_robot  — normalised 2-D distance to robot pixel
+#   frac_fine   — fraction of the block's occupied voxels stored at L0 (5 cm)
+#   frac_medium — fraction stored at L1 (10 cm)
+#   frac_coarse — fraction stored at L2 (20 cm)
+#
+# The composition tells the policy how much memory each block already costs and
+# how much SPLIT/MERGE headroom it has, so it can target which regions to
+# refine vs collapse.
+obs:
+  kind: nearest_levels

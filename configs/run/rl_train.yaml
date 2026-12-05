@@ -1,0 +1,29 @@
+# @package _global_
+# Single training entry config. Swap obs/reward presets and tune via CLI:
+#
+#   python sharp/rl_train.py run=rl_train exp.tag=run1 \
+#       obs=full reward=default \
+#       num_blocks=64 block_group_shift=1 \
+#       w_over=2.0 w_slack=0.1
+defaults:
+  - /rl: default
+  - /reward: default
+  - /obs: default
+  - override /habitat: rl
+  - _self_
+
+run:
+  name: rl_train
+
+use_mapadapt: true
+policy_save_path: ""    # auto-derived path inside cfg.dump_location
+
+# Single-episode pinning (overfit by default; set num_train_episodes high).
+# Episode 3 = bathroom (scene bxsVRursffK, toilet target). Overridden by
+# train_episode_indices=<i,j,k>, which cycles a fixed pool instead.
+episode_idx: 3
+no_curriculum: true
+
+# Point-goal training: the goal is resolved per episode from the episode itself
+# (configs/config.yaml goal_mode), so this works unchanged across scenes.
+goal_mode: point

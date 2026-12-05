@@ -1,0 +1,51 @@
+# Class -> resolution-level table of the map.
+#
+# Class indices follow sharp/constants.py:coco_categories:
+#   chair=0, couch=1, potted plant=2, bed=3, toilet=4, tv=5,
+#   dining-table=6, oven=7, sink=8, refrigerator=9,
+#   book=10, clock=11, vase=12, cup=13, bottle=14
+#
+# Resolution levels and their voxel sizes (with base = 5 cm, shifts = [0,1,2]):
+#   L0 =  5 cm  (fine)
+#   L1 = 10 cm  (medium)
+#   L2 = 20 cm  (coarse)  <- block
+#
+# LEVEL_SHIFTS[k] is the right-bit-shift applied to a fine-grid index to
+# snap it to level k. GLOBAL_MAP_BASE_RES_CM is the voxel size of L0 in
+# centimetres; world-frame XYZ (cm) is divided by this to obtain fine-grid
+# indices. Channel 0 of PEANUT's feature tensor is the obstacle channel
+# (not a semantic class) and is routed to the coarsest level.
+
+# Base voxel size of the global 3-D map in centimetres (L0 resolution).
+# The env var GLOBAL_MAP_BASE_RES_CM overrides it (sharp/class_levels.py).
+GLOBAL_MAP_BASE_RES_CM: 5.0
+
+# Bit-shifts from L0 (fine) to each level's grid index.
+LEVEL_SHIFTS: [0, 1, 2]
+
+# Number of resolution levels (L0, L1, L2).
+NUM_LEVELS: 3
+
+# Per-class level (semantic channels, i.e. feat[:, 1:, :] in PEANUT).
+CLASS_LEVELS:
+  0:  3   # chair          - small, fine
+  1:  3   # couch          - mid
+  2:  3   # potted plant   - small, fine
+  3:  3   # bed            - mid
+  4:  3   # toilet         - small/mid, fine
+  5:  3   # tv             - small, fine
+  6:  3   # dining-table   - mid
+  7:  3   # oven           - small, fine
+  8:  3   # sink           - small, fine
+  9:  3   # refrigerator   - mid
+  10: 3   # book           - small, fine
+  11: 3   # clock          - small, fine
+  12: 3   # vase           - small, fine
+  13: 3   # cup            - small, fine
+  14: 3   # bottle         - small, fine
+
+# Fallback for any class index not in CLASS_LEVELS above.
+DEFAULT_CLASS_LEVEL: 3
+
+# Level used for the obstacle / channel-0 feature.
+OBSTACLE_LEVEL: 3

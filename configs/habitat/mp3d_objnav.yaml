@@ -1,0 +1,16 @@
+# @package habitat
+# MP3D object goal: Habitat's MP3D ObjectNav validation episodes (objectnav_mp3d_v1)
+# restricted to the agent's 6 goal classes with HM3D's task ids, to the MP3D val
+# scenes under 3dv/data/mp3d/ and to same-floor episodes. Goals and view points are
+# Habitat's own, so the task, sensors and success rule are those of HM3D
+# (habitat/rl.yaml). Built by scripts/build_mp3d_objnav.py (cluster/README_splits.md,
+# "MP3D object goal").
+defaults:
+  - rl
+  - _self_
+
+DATASET:
+  TYPE: ObjectNav-v1
+  DATA_PATH: "${oc.env:SHARP_DATA}/data/objectnav_mp3d_6cat/{split}/{split}.json.gz"
+  # Episodes name mp3d/<scene>/<scene>.glb.
+  SCENES_DIR: "${oc.env:SHARP_DATA}/data/"

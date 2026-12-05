@@ -1,0 +1,40 @@
+# @package _global_
+defaults:
+  - /rl: default
+  - /reward: default
+  - /obs: default
+  - override /habitat: rl
+  - _self_
+
+run:
+  name: rl_eval
+
+use_mapadapt: true
+visualize: 3
+num_train_episodes: 50
+eval_only: true
+no_curriculum: true
+policy_save_path: ???   # MUST be supplied on the CLI
+
+# Save the final 3D voxel map as a PLY coloured by resolution level →
+# <run>/maps/eval_ep<N>.ply, to compare the learned map against the
+# all-fine / all-coarse baselines in MeshLab/Open3D.
+save_ply: true
+# PLY mesh detail: false → only L0/L1/L2 cubes (red/green/blue); true → also render
+# pruned voxels as yellow L0 cubes (where the map was cleaned up).
+visualize_pruned: false
+
+# Single-episode pinning (mirrors rl_train) so an eval can target one episode
+# from the CLI — e.g. episode_idx=3 to regenerate the block/BEV logs for ep 3.
+# Declared here so Hydra accepts a plain override; without it, struct mode rejects
+# `episode_idx=3` and you'd need `+episode_idx=3`.
+# Episode 3 = bathroom (scene bxsVRursffK, toilet target).
+episode_idx: 3
+
+# Must match the training run: the policy was trained against goals resolved
+# this way (configs/config.yaml goal_mode).
+goal_mode: point
+
+rl:
+  episode_filter_csv: ""
+  val_frac: 0.15        # must match training so the same held-out set is used
